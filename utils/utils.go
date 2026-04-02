@@ -56,23 +56,7 @@ func GetPath(path string) (string, error) {
 }
 
 func DeletePath(path string) (string, error) {
-	fullPath := appendAPITokenToPath(fmt.Sprintf("%s:%d/%s", SERVER_PATH, FOUND_PORT, path))
-	req, err := http.NewRequest("DELETE", fullPath, nil)
-	if err != nil {
-		return "", err
-	}
-	client := http.DefaultClient
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	return string(body), nil
+	return doRequest("DELETE", path, nil)
 }
 
 func FileFormPath(path, title, filepath string) (string, error) {
@@ -139,20 +123,33 @@ func FileFormPath(path, title, filepath string) (string, error) {
 	return respBody.String(), nil
 }
 
-func PostPath(path, query string) (string, error) {
-	data := strings.NewReader(query)
+func PutPath(path, jsonBody string) (string, error) {
+	return doRequest("PUT", path, strings.NewReader(jsonBody))
+}
+
+func PostPath(path, jsonBody string) (string, error) {
+	return doRequest("POST", path, strings.NewReader(jsonBody))
+}
+
+func doRequest(method, path string, body io.Reader) (string, error) {
 	fullPath := appendAPITokenToPath(fmt.Sprintf("%s:%d/%s", SERVER_PATH, FOUND_PORT, path))
-	resp, err := http.Post(fullPath,
-		"application/json", data)
+	req, err := http.NewRequest(method, fullPath, body)
+	if err != nil {
+		return "", err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
-	return string(body), nil
+	return string(respBody), nil
 }
 
 func getPortPath(port int, path string) (string, error) {
