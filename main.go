@@ -258,6 +258,57 @@ func main() {
 			fmt.Println(item.DetailedString())
 		}
 
+	case "attach":
+		if len(os.Args) < 4 {
+			log.Fatalln("ERR: usage: attach tag/<tag_id> note/<note_id>")
+		}
+		srcType, srcID, err := parseItemSpec(os.Args[2])
+		if err != nil {
+			log.Fatalln("ERR:", err)
+		}
+		dstType, dstID, err := parseItemSpec(os.Args[3])
+		if err != nil {
+			log.Fatalln("ERR:", err)
+		}
+
+		if srcType == types.ItemTypeTag && dstType == types.ItemTypeNote {
+			endpoint := fmt.Sprintf("tags/%s/notes", srcID)
+			body := fmt.Sprintf(`{"id": "%s"}`, dstID)
+			res, err := utils.PostPath(endpoint, body)
+			err = types.CheckError(res, err)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			log.Printf("Successfully attached tag/%s to note/%s", srcID, dstID)
+		} else {
+			log.Fatalln("ERR: only 'attach tag/<id> note/<id>' is supported")
+		}
+
+	case "remove":
+		if len(os.Args) < 4 {
+			log.Fatalln("ERR: usage: remove tag/<tag_id> note/<note_id>")
+		}
+		srcType, srcID, err := parseItemSpec(os.Args[2])
+		if err != nil {
+			log.Fatalln("ERR:", err)
+		}
+		dstType, dstID, err := parseItemSpec(os.Args[3])
+		if err != nil {
+			log.Fatalln("ERR:", err)
+		}
+
+		if srcType == types.ItemTypeTag && dstType == types.ItemTypeNote {
+			endpoint := fmt.Sprintf("tags/%s/notes/%s", srcID, dstID)
+			res, err := utils.DeletePath(endpoint)
+			err = types.CheckError(res, err)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			log.Printf("Successfully removed tag/%s from note/%s", srcID, dstID)
+		} else {
+			log.Fatalln("ERR: only 'remove tag/<id> note/<id>' is supported")
+		}
+
 	case "delete":
 		itemTypeID, itemName, _, err := parseItemTypeAndName(os.Args)
 		if err != nil  {
@@ -289,8 +340,8 @@ func printHelp() {
 		"   - create 'note/my title here' -body '# Cool heading\n\nMore'\n" +
 		"   - delete note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
 		"   - edit note/eb5e1e29c7164c4d9b9ed4a11d218cdc -title 'New Title' -body 'New body'\n" +
-		"   - attach (TODO)\n" +
-		"   - remove (TODO)\n" +
+		"   - attach tag/35ad2b6ff4f14caf83943d00da592533 note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
+		"   - remove tag/35ad2b6ff4f14caf83943d00da592533 note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
 		"   - help")
 }
 
@@ -328,6 +379,24 @@ func parseItemTypeAndName(args []string) (types.ItemTypeID, string, []string, er
 	}
 
 	return itemTypeID, itemName, remainingArgs, nil
+}
+
+// Parses a "type/id" spec like "tag/abc123" or "note/def456"
+func parseItemSpec(spec string) (types.ItemTypeID, string, error) {
+	parts := strings.SplitN(spec, "/", 2)
+	if len(parts) != 2 || parts[1] == "" {
+		return types.ItemTypeNone, "", fmt.Errorf("expected format type/id, got '%s'", spec)
+	}
+	itemTypeID, err := types.NewItemTypeID(parts[0])
+	if err != nil {
+		// try without trailing 's'
+		str := parts[0]
+		itemTypeID, err = types.NewItemTypeID(str[0 : len(str)-1])
+		if err != nil {
+			return types.ItemTypeNone, "", fmt.Errorf("unknown item type '%s'", parts[0])
+		}
+	}
+	return itemTypeID, parts[1], nil
 }
 
 func listNotes() (*types.Paginated[types.Note], error) {

@@ -120,5 +120,3 @@ Then `go run main.go` should work
 ## TODO
 
  * Filters for which metadata to get about items
- * Attaching,Removing: attachments, tags, etc
- * Editing items, notes
