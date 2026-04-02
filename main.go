@@ -27,6 +27,12 @@ func main() {
 	createHTMLBody := createSet.String("body_html", "", "For notes, the html body")
 	createParent := createSet.String("parent", "", "Item ParentID. For notes, use notebook/folder ID")
 
+	editSet := flag.NewFlagSet("edit", flag.ExitOnError)
+	editTitle := editSet.String("title", "", "New title")
+	editBody := editSet.String("body", "", "For notes, the markdown body")
+	editHTMLBody := editSet.String("body_html", "", "For notes, the html body")
+	editParent := editSet.String("parent", "", "Item ParentID. For notes, use notebook/folder ID")
+
 	if len(os.Args) < 2 {
 		printHelp()
 		os.Exit(1)
@@ -166,6 +172,92 @@ func main() {
 			fmt.Println(item.DetailedString())
 		}
 
+	case "edit":
+		itemTypeID, itemName, remArgs, err := parseItemTypeAndName(os.Args)
+		if err != nil {
+			log.Fatalln("ERR:", err)
+		}
+		if itemName == "" {
+			log.Fatalln("ERR: edit requires an item ID (e.g. edit note/<id>)")
+		}
+		editSet.Parse(remArgs)
+
+		switch itemTypeID {
+		case types.ItemTypeNote:
+			data := map[string]string{}
+			if *editTitle != "" {
+				data["title"] = *editTitle
+			}
+			if *editBody != "" {
+				data["body"] = *editBody
+			}
+			if *editHTMLBody != "" {
+				data["body_html"] = *editHTMLBody
+			}
+			if *editParent != "" {
+				data["parent_id"] = *editParent
+			}
+
+			// Standard input handling
+			bodyBytes, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				log.Fatalln("ERR: could not read from standard input")
+			}
+			if len(bodyBytes) > 0 {
+				data["body"] = string(bodyBytes)
+			}
+
+			if len(data) == 0 {
+				log.Fatalln("ERR: nothing to edit. Use -title, -body, -body_html, -parent flags or pipe body via stdin")
+			}
+
+			dataJson, err := json.Marshal(data)
+			if err != nil {
+				log.Fatalln("ERR: marshaling edit data:", err)
+			}
+
+			res, err := utils.PutPath("notes/"+itemName, string(dataJson))
+			err = types.CheckError(res, err)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			note := &types.Note{}
+			err = json.Unmarshal([]byte(res), note)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			fmt.Println(note.DetailedString())
+
+		default:
+			data := map[string]string{}
+			if *editTitle != "" {
+				data["title"] = *editTitle
+			}
+			if *editParent != "" {
+				data["parent_id"] = *editParent
+			}
+			if len(data) == 0 {
+				log.Fatalln("ERR: nothing to edit. Use -title or -parent flags")
+			}
+			dataJson, err := json.Marshal(data)
+			if err != nil {
+				log.Fatalln("ERR: marshaling edit data:", err)
+			}
+			endpoint := itemTypeID.String() + "s"
+			res, err := utils.PutPath(endpoint+"/"+itemName, string(dataJson))
+			err = types.CheckError(res, err)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			item := &types.ItemInfo{}
+			err = json.Unmarshal([]byte(res), item)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			log.Printf("Successfully edited '%s/%s'", endpoint, itemName)
+			fmt.Println(item.DetailedString())
+		}
+
 	case "delete":
 		itemTypeID, itemName, _, err := parseItemTypeAndName(os.Args)
 		if err != nil  {
@@ -196,7 +288,7 @@ func printHelp() {
 		"   - get notes/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
 		"   - create 'note/my title here' -body '# Cool heading\n\nMore'\n" +
 		"   - delete note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
-		"   - edit (TODO)\n" +
+		"   - edit note/eb5e1e29c7164c4d9b9ed4a11d218cdc -title 'New Title' -body 'New body'\n" +
 		"   - attach (TODO)\n" +
 		"   - remove (TODO)\n" +
 		"   - help")
