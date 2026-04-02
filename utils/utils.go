@@ -63,10 +63,10 @@ func DeletePath(path string) (string, error) {
 	}
 	client := http.DefaultClient
 	resp, err := client.Do(req)
-	defer resp.Body.Close()
 	if err != nil {
 		return "", err
 	}
+	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -144,10 +144,10 @@ func PostPath(path, query string) (string, error) {
 	fullPath := appendAPITokenToPath(fmt.Sprintf("%s:%d/%s", SERVER_PATH, FOUND_PORT, path))
 	resp, err := http.Post(fullPath,
 		"application/json", data)
-	defer resp.Body.Close()
 	if err != nil {
 		return "", err
 	}
+	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
@@ -158,11 +158,10 @@ func PostPath(path, query string) (string, error) {
 func getPortPath(port int, path string) (string, error) {
 	fullPath := appendAPITokenToPath(fmt.Sprintf("%s:%d/%s", SERVER_PATH, port, path))
 	resp, err := http.Get(fullPath)
-
-	defer resp.Body.Close()
 	if err != nil {
 		return "", err
 	}
+	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
