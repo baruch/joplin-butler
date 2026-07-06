@@ -157,8 +157,15 @@ func main() {
 
 		default:
 			endpoint := itemTypeID.String() + "s"
-			res, err := utils.PostPath(endpoint,
-				fmt.Sprintf("{ \"title\": \"%s\" }", itemName))
+			payload := map[string]string{"title": itemName}
+			if *createParent != "" {
+				payload["parent_id"] = *createParent
+			}
+			payloadJson, err := json.Marshal(payload)
+			if err != nil {
+				log.Fatalln("ERR: marshaling create body:", err)
+			}
+			res, err := utils.PostPath(endpoint, string(payloadJson))
 			err = types.CheckError(res, err)
 			if err != nil {
 				log.Fatalln("ERR:", err)
