@@ -97,7 +97,13 @@ func main() {
 				log.Fatalln("ERR:", err)
 			}
 			fmt.Println(note.DetailedString())
-		} else if itemTypeID == types.ItemTypeFolder && itemName != ""{
+		} else if itemTypeID == types.ItemTypeFolder && itemName != "" && subResource == "notes" {
+			items, err := listNotesWithQuery("folders/"+itemName+"/notes", query)
+			if err != nil {
+				log.Fatalln("ERR:", err)
+			}
+			fmt.Println(items)
+		} else if itemTypeID == types.ItemTypeFolder && itemName != "" && subResource == "" {
 			foldersStr, err := utils.GetPath("folders/" + itemName +
 			"?fields=id,title,created_time,updated_time,user_created_time," +
 			"user_updated_time,encryption_cipher_text,encryption_applied," +
