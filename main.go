@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"path"
 	"io"
@@ -34,6 +35,13 @@ func main() {
 	editHTMLBody := editSet.String("body_html", "", "For notes, the html body")
 	editParent := editSet.String("parent", "", "Item ParentID. For notes, use notebook/folder ID")
 
+	getSet := flag.NewFlagSet("get", flag.ExitOnError)
+	getFields := getSet.String("fields", "", "Comma-separated fields to return for note lists (e.g. id,title,created_time)")
+	getOrderBy := getSet.String("order-by", "", "Field to order note lists by (e.g. created_time)")
+	getOrderDir := getSet.String("order-dir", "", "Order direction for note lists: ASC or DESC")
+	getLimit := getSet.String("limit", "", "Max items per page for note lists (1-100)")
+	getPage := getSet.String("page", "", "Page number for note lists (1-based)")
+
 	if len(os.Args) < 2 {
 		printHelp()
 		os.Exit(1)
@@ -49,13 +57,30 @@ func main() {
 		os.Exit(0)
 
 	case "get":
-		itemTypeID, itemName, _, err := parseItemTypeAndName(os.Args)
-		if err != nil  {
+		if len(os.Args) < 3 {
+			log.Fatalln("ERR: get requires an argument (e.g. get notes)")
+		}
+		// Parse the item spec from os.Args[2] and flag-parse the rest. We can't
+		// reuse parseItemTypeAndName here: it would treat a leading "-fields"
+		// as the item name and swallow the query flags.
+		itemTypeID, itemName, subResource, err := parseGetSpec(os.Args[2])
+		if err != nil {
 			log.Fatalln("ERR:", err)
 		}
+		getSet.Parse(os.Args[3:])
+		if itemName == "" && len(getSet.Args()) > 0 {
+			itemName = getSet.Args()[0]
+		}
+		query := queryFlags{
+			fields:   *getFields,
+			orderBy:  *getOrderBy,
+			orderDir: *getOrderDir,
+			limit:    *getLimit,
+			page:     *getPage,
+		}
 
-		if itemTypeID == types.ItemTypeNote  && itemName == "" {
-			items, err := listNotes()
+		if itemTypeID == types.ItemTypeNote && itemName == "" && subResource == "" {
+			items, err := listNotesWithQuery("notes", query)
 			if err != nil {
 				log.Fatalln("ERR:", err)
 			}
@@ -431,32 +456,123 @@ func parseItemSpec(spec string) (types.ItemTypeID, string, error) {
 	return itemTypeID, parts[1], nil
 }
 
-func listNotes() (*types.Paginated[types.Note], error) {
-	allItems := &types.Paginated[types.Note]{
-		Items: []types.Note{},
-		HasMore: false,
+// queryFlags holds the optional query parameters for note-list endpoints.
+// Empty string means "not set" so unset flags are simply not forwarded.
+type queryFlags struct {
+	fields   string
+	orderBy  string
+	orderDir string
+	limit    string
+	page     string
+}
+
+// parseGetSpec splits a `get` item spec into its item type, id/name and an
+// optional sub-resource. Examples:
+//
+//	"notes"               -> (Note, "", "")
+//	"notes/<id>"          -> (Note, "<id>", "")
+//	"folders/<id>/notes"  -> (Folder, "<id>", "notes")
+func parseGetSpec(spec string) (types.ItemTypeID, string, string, error) {
+	parts := strings.SplitN(spec, "/", 3)
+	itemTypeStr := parts[0]
+	itemName := ""
+	subResource := ""
+	if len(parts) >= 2 {
+		itemName = parts[1]
+	}
+	if len(parts) >= 3 {
+		subResource = parts[2]
 	}
 
-	for page := 1; ; page++ {
-		res, err := utils.GetPath(utils.AppendQueryStringToPath("notes", "page", page))
-		err = types.CheckError(res, err)
+	itemTypeID, err := types.NewItemTypeID(itemTypeStr)
+	if err != nil {
+		// try again without the last character which might be an 's'
+		itemTypeID, err = types.NewItemTypeID(itemTypeStr[0 : len(itemTypeStr)-1])
 		if err != nil {
-			return nil, err
+			return types.ItemTypeNone, "", "", fmt.Errorf("unknown item type '%s'", itemTypeStr)
 		}
+	}
+	return itemTypeID, itemName, subResource, nil
+}
 
+// listNotesWithQuery lists notes from a note-list endpoint (either "notes" or
+// "folders/<id>/notes"), forwarding the optional query flags. When -fields is
+// given the output is a tab-separated column per requested field; otherwise it
+// keeps the backward-compatible "<id> <title>" listing. When -limit or -page is
+// set a single page is fetched, otherwise all pages are gathered.
+func listNotesWithQuery(basePath string, q queryFlags) (string, error) {
+	startPage := 1
+	if q.page != "" {
+		p, err := strconv.Atoi(q.page)
+		if err != nil || p < 1 {
+			return "", fmt.Errorf("invalid -page value '%s'", q.page)
+		}
+		startPage = p
+	}
+	if q.limit != "" {
+		if l, err := strconv.Atoi(q.limit); err != nil || l < 1 {
+			return "", fmt.Errorf("invalid -limit value '%s'", q.limit)
+		}
+	}
+	singlePage := q.limit != "" || q.page != ""
+
+	buildQuery := func(page int) string {
+		params := map[string]any{"page": page}
+		if q.fields != "" {
+			params["fields"] = q.fields
+		}
+		if q.orderBy != "" {
+			params["order_by"] = q.orderBy
+		}
+		if q.orderDir != "" {
+			params["order_dir"] = q.orderDir
+		}
+		if q.limit != "" {
+			params["limit"] = q.limit
+		}
+		return utils.AppendQueryStringsToPath(basePath, params)
+	}
+
+	// Custom fields -> flexible tab-separated output.
+	if q.fields != "" {
+		fieldList := types.SplitFields(q.fields)
+		lines := []string{}
+		for page := startPage; ; page++ {
+			res, err := utils.GetPath(buildQuery(page))
+			if err = types.CheckError(res, err); err != nil {
+				return "", err
+			}
+			items, hasMore, err := types.DecodeItemList(res)
+			if err != nil {
+				return "", err
+			}
+			for _, item := range items {
+				lines = append(lines, types.FormatItemFields(item, fieldList))
+			}
+			if singlePage || !hasMore {
+				break
+			}
+		}
+		return strings.Join(lines, "\n"), nil
+	}
+
+	// Default: backward-compatible "<id> <title>" listing.
+	allItems := &types.Paginated[types.Note]{Items: []types.Note{}}
+	for page := startPage; ; page++ {
+		res, err := utils.GetPath(buildQuery(page))
+		if err = types.CheckError(res, err); err != nil {
+			return "", err
+		}
 		items, err := types.NewPaginated[types.Note](res)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-
 		allItems.Items = append(allItems.Items, items.Items...)
-
-		if !items.HasMore {
+		if singlePage || !items.HasMore {
 			break
 		}
 	}
-
-	return allItems, nil
+	return allItems.String(), nil
 }
 
 // For non-note item types, we can query them by title using search
