@@ -18,8 +18,9 @@ import (
 func main() {
 	log.SetFlags(log.Ltime | log.Lmsgprefix)
 	log.SetPrefix("> ")
-	// TODO:lung:2023-04-07 create a flag to disable debug output
-	// log.SetOutput(ioutil.Discard)
+
+	// Handle the global -q/--quiet flag before anything logs (e.g. Auth()).
+	os.Args = applyQuietFlag(os.Args)
 
 	authSet := flag.NewFlagSet("auth", flag.ExitOnError)
 	createSet := flag.NewFlagSet("create", flag.ExitOnError)
@@ -340,6 +341,27 @@ func main() {
 	os.Exit(0)
 }
 
+// applyQuietFlag scans args for a -q/--quiet flag. If present it silences the
+// stderr log output and returns args with the flag removed so the remaining
+// positional and flag parsing is unaffected. The flag may appear anywhere on
+// the command line (e.g. before or after the subcommand).
+func applyQuietFlag(args []string) []string {
+	filtered := make([]string, 0, len(args))
+	quiet := false
+	for _, arg := range args {
+		switch arg {
+		case "-q", "-quiet", "--q", "--quiet":
+			quiet = true
+		default:
+			filtered = append(filtered, arg)
+		}
+	}
+	if quiet {
+		log.SetOutput(io.Discard)
+	}
+	return filtered
+}
+
 func printHelp() {
 	fmt.Println("Available Subcommands Examples:\n" +
 		"   - auth\n" +
@@ -349,7 +371,10 @@ func printHelp() {
 		"   - edit note/eb5e1e29c7164c4d9b9ed4a11d218cdc -title 'New Title' -body 'New body'\n" +
 		"   - attach tag/35ad2b6ff4f14caf83943d00da592533 note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
 		"   - remove tag/35ad2b6ff4f14caf83943d00da592533 note/eb5e1e29c7164c4d9b9ed4a11d218cdc\n" +
-		"   - help")
+		"   - help\n" +
+		"\n" +
+		"Global flags:\n" +
+		"   -q, --quiet   Silence log output (equivalent to 2>/dev/null)")
 }
 
 // Parses an item spec like "tag/address" or "tags" or "tag address"
