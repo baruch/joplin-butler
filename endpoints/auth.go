@@ -25,7 +25,7 @@ func Auth() error {
 		if err != nil {
 			log.Println("WARN: auth token seemed to not work, retrying:", err, out)
 		} else {
-			log.Println("Loaded API Key:", config.APIToken)
+			log.Println("Loaded API Key:", redactToken(config.APIToken))
 			return nil
 		}
 	}
@@ -56,7 +56,7 @@ func Auth() error {
 		case types.AuthCheckRejected:
 			return fmt.Errorf("Auth was rejected by user, giving up")
 		case types.AuthCheckAccepted:
-			log.Println("Thank you for confirming, using token:", authResp.AuthToken)
+			log.Println("Thank you for confirming, using token:", redactToken(authResp.AuthToken))
 			config.AuthToken = authResp.AuthToken
 			config.APIToken = check.Token
 			registerConfig(config)
@@ -68,6 +68,15 @@ func Auth() error {
 	}
 
 	return nil
+}
+
+// redactToken masks a secret so it is safe to log: it keeps the first and
+// last 4 characters and hides the middle. Short tokens are fully masked.
+func redactToken(token string) string {
+	if len(token) <= 8 {
+		return "****"
+	}
+	return token[:4] + "..." + token[len(token)-4:]
 }
 
 func registerConfig(config *config.Config) {
