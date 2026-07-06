@@ -80,7 +80,7 @@ func (me ItemInfo) String() string {
 func (me ItemInfo) DetailedString() string {
 	out := fmt.Sprintf("ID: %v\n"+
 		"Title: %v\n"+
-		"ParentID: %v"+
+		"ParentID: %v",
 		me.ID, me.Title, me.ParentID)
 	return out
 }
